@@ -1,0 +1,70 @@
+name: Build v2ray-core-mini for OpenWrt
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+
+      - name: Setup Go
+        uses: actions/setup-go@v4
+        with:
+          go-version: '1.20'
+
+      - name: Download v2ray-core mini
+        run: |
+          mkdir -p build/v2ray-mini
+          cd build
+          wget https://github.com/v2fly/v2ray-core/releases/download/v4.45.0/v2ray-linux-mipsle-v4.45.0.zip
+          unzip v2ray-linux-mipsle-v4.45.0.zip -d v2ray-mini
+
+      - name: Create IPK package
+        run: |
+          cd build
+          mkdir -p v2ray-ipk/usr/bin/v2ray
+          cp v2ray-mini/v2ray v2ray-ipk/usr/bin/v2ray/
+
+          # control file
+          mkdir -p v2ray-ipk/CONTROL
+          cat <<EOF > v2ray-ipk/CONTROL/control
+          Package: v2ray-core-mini
+          Version: 4.45.0
+          Depends: libc
+          Architecture: mipsel_24kc
+          Maintainer: github-action
+          Description: Lightweight v2ray-core-mini without geoip/geosite
+          EOF
+
+          # init script
+          mkdir -p v2ray-ipk/etc/init.d
+          cat <<'EOF' > v2ray-ipk/etc/init.d/v2ray
+          #!/bin/sh /etc/rc.common
+          START=99
+          STOP=15
+          USE_PROCD=1
+          start_service() {
+              procd_open_instance
+              procd_set_param command /usr/bin/v2ray/v2ray -config /etc/v2ray/config.json
+              procd_set_param respawn
+              procd_close_instance
+          }
+          EOF
+          chmod +x v2ray-ipk/etc/init.d/v2ray
+
+          # build ipk
+          tar --numeric-owner --group=0 --owner=0 -cvzf data.tar.gz -C v2ray-ipk usr etc
+          tar --numeric-owner --group=0 --owner=0 -cvzf control.tar.gz -C v2ray-ipk/CONTROL .
+          echo 2.0 > debian-binary
+          tar -cvzf v2ray-core-mini_4.45.0_mipsel_24kc.ipk control.tar.gz data.tar.gz debian-binary
+          mkdir -p output
+          mv v2ray-core-mini_4.45.0_mipsel_24kc.ipk output/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v3
+        with:
+          name: v2ray-core-mini-ipk
+          path: build/output/v2ray-core-mini_4.45.0_mipsel_24kc.ipk
